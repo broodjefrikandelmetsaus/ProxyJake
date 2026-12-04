@@ -28,3 +28,18 @@ npm run build
 4. Deploy the isolated browser worker separately from Supabase (Supabase Edge Functions are not long-running Chromium hosts).
 5. Add a WebRTC/remote-display client and enforce per-user session isolation, resource limits, timeouts, and cleanup.
 6. Verify security policies and run end-to-end tests before enabling live browsing.
+
+
+## Supabase setup (preview 0.2)
+Create a local `.env` file (never commit it) using `.env.example`:
+```bash
+npm install
+npm run dev
+```
+Set `VITE_SUPABASE_URL` to the ProxyJake project URL and `VITE_SUPABASE_ANON_KEY` to its **publishable/anon** key. These are browser-safe public configuration values; never put a service-role key in the frontend.
+
+The app now supports Supabase email/password accounts and per-user browsing-history records. Row Level Security scopes history and session metadata to the signed-in user. Configure email confirmation and password/security policies in Supabase Auth before inviting other users.
+
+**Persistent third-party logins are not active yet.** Keeping a Snapchat/Google/Spotify login between visits requires a persistent, encrypted browser profile on the separate isolated browser worker. The worker must store each user's cookies and local storage in a separate protected profile, never in the frontend or ordinary history table. Do not promise that third-party sign-ins survive until that worker is deployed and tested.
+
+Browsing history currently records navigations initiated through the ProxyJake interface. It does not record every click or redirect inside a live remote browser until the browser worker sends authenticated navigation events.
