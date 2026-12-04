@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import {
-  Activity, ArrowLeft, ArrowRight, Bell, Bookmark, CalendarDays, Check,
-  ChevronDown, Clock3, Command, Compass, ExternalLink, FileText, Folder,
-  Globe2, GraduationCap, Grid2X2, History, Home, LockKeyhole, Maximize2,
-  Menu, MessageCircle, MoreHorizontal, Music2, Play, Plus, Search, Settings,
-  ShieldCheck, Sparkles, Star, Video, X, Youtube
+  Activity, ArrowLeft, ArrowRight, Bell, Compass, ExternalLink, Globe2,
+  History, Home, LockKeyhole, MoreHorizontal, Plus, Search, Settings,
+  ShieldCheck, Sparkles, Star, X, LogIn, LogOut, UserRound, Clock3
 } from "lucide-react";
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://xwobalssqfjvnnnqvzqe.supabase.co";
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = SUPABASE_KEY ? createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const apps = [
   { name: "Somtoday", group: "School", mark: "S", tone: "blue", url: "https://somtoday.nl", desc: "Schoolrooster en cijfers" },
@@ -23,17 +26,46 @@ const apps = [
   { name: "Snapchat", group: "Entertainment", mark: "👻", tone: "snap", url: "https://web.snapchat.com", desc: "Chat en snaps" }
 ];
 const groups = ["School", "AI & Productiviteit", "Entertainment"];
-const quick = ["youtube.com", "spotify.com", "tiktok.com", "web.snapchat.com"];
 
 function AppTile({ app, onOpen, favorite, onFavorite }) {
   return <button className="app-tile" onClick={() => onOpen(app)} title={app.desc}>
     <span className="tile-star" onClick={e => { e.stopPropagation(); onFavorite(app.name); }}><Star size={12} fill={favorite ? "currentColor" : "none"} /></span>
-    <span className={`app-mark ${app.tone}`}>{app.mark}</span>
-    <span className="app-name">{app.name}</span>
+    <span className={`app-mark ${app.tone}`}>{app.mark}</span><span className="app-name">{app.name}</span>
   </button>;
 }
 
+function AuthPanel({ onDone }) {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const submit = async e => {
+    e.preventDefault(); if (!supabase) return;
+    setBusy(true); setMessage("");
+    const result = mode === "signup"
+      ? await supabase.auth.signUp({ email, password })
+      : await supabase.auth.signInWithPassword({ email, password });
+    setBusy(false);
+    if (result.error) setMessage(result.error.message);
+    else if (mode === "signup" && !result.data.session) setMessage("Check je e-mail om je account te bevestigen.");
+    else onDone?.();
+  };
+  return <div className="auth-screen"><form className="auth-card" onSubmit={submit}>
+    <div className="auth-logo"><Compass size={23}/></div><div className="eyebrow">LEARNING BY JAKE</div>
+    <h2>{mode === "login" ? "Welkom terug." : "Maak je account."}</h2>
+    <p>Log in op je eigen ProxyJake-account. Je geschiedenis wordt aan jouw account gekoppeld.</p>
+    <label>E-mailadres<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="jij@voorbeeld.nl"/></label>
+    <label>Wachtwoord<input type="password" autoComplete={mode==="login"?"current-password":"new-password"} minLength={8} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Minimaal 8 tekens"/></label>
+    <button className="primary-btn auth-submit" disabled={busy}>{busy ? "Even..." : mode==="login" ? "Inloggen" : "Account aanmaken"}</button>
+    {message && <div className="auth-message">{message}</div>}
+    <button type="button" className="auth-switch" onClick={()=>{setMode(mode==="login"?"signup":"login");setMessage("");}}>{mode==="login"?"Nog geen account? Maak er één aan":"Heb je al een account? Log in"}</button>
+  </form></div>;
+}
+
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [query, setQuery] = useState("");
   const [address, setAddress] = useState("");
   const [activeUrl, setActiveUrl] = useState("");
@@ -41,50 +73,70 @@ export default function App() {
   const [favorites, setFavorites] = useState(["Somtoday", "Google Classroom", "ChatGPT", "YouTube"]);
   const [tab, setTab] = useState("home");
   const [showInfo, setShowInfo] = useState(false);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [clock] = useState(() => new Date());
 
+  useEffect(() => {
+    if (!supabase) { setAuthReady(true); return; }
+    supabase.auth.getSession().then(({data}) => { setUser(data.session?.user ?? null); setAuthReady(true); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null));
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !user) { setHistoryItems([]); return; }
+    supabase.from("browsing_history").select("id,url,page_title,visited_at,visit_count").order("visited_at",{ascending:false}).limit(30)
+      .then(({data}) => setHistoryItems(data || []));
+  }, [user]);
+
   const filtered = useMemo(() => apps.filter(a => (a.name + " " + a.group).toLowerCase().includes(query.toLowerCase())), [query]);
-  const openApp = app => {
-    setActiveApp(app); setActiveUrl(app.url); setAddress(app.url.replace(/^https?:\/\//, "")); setTab("browser");
-  };
-  const navigate = value => {
+  const openApp = app => { setActiveApp(app); setActiveUrl(app.url); setAddress(app.url.replace(/^https?:\/\//, "")); setTab("browser"); setShowHistory(false); };
+  const navigate = async value => {
     const raw = value.trim(); if (!raw) return;
     const url = /^https?:\/\//i.test(raw) ? raw : raw.includes(".") && !raw.includes(" ") ? "https://" + raw : "https://www.google.com/search?q=" + encodeURIComponent(raw);
-    setActiveUrl(url); setAddress(url.replace(/^https?:\/\//, "")); setActiveApp(apps.find(a => url.includes(new URL(a.url).hostname)) || null); setTab("browser");
+    setActiveUrl(url); setAddress(url.replace(/^https?:\/\//, "")); setActiveApp(apps.find(a => url.includes(new URL(a.url).hostname)) || null); setTab("browser"); setShowHistory(false);
+    if (supabase && user && /^https?:\/\//i.test(url)) {
+      const title = apps.find(a => url.includes(new URL(a.url).hostname))?.name || new URL(url).hostname;
+      const { data: existing } = await supabase.from("browsing_history").select("id,visit_count").eq("url",url).maybeSingle();
+      if (existing) await supabase.from("browsing_history").update({visited_at:new Date().toISOString(),visit_count:existing.visit_count+1,page_title:title}).eq("id",existing.id);
+      else await supabase.from("browsing_history").insert({user_id:user.id,url,page_title:title});
+      const {data} = await supabase.from("browsing_history").select("id,url,page_title,visited_at,visit_count").order("visited_at",{ascending:false}).limit(30);
+      setHistoryItems(data || []);
+    }
   };
   const toggleFavorite = name => setFavorites(v => v.includes(name) ? v.filter(x => x !== name) : [...v, name]);
+  const signOut = async () => { if (supabase) await supabase.auth.signOut(); setTab("home"); };
   const hour = String(clock.getHours()).padStart(2, "0"), minute = String(clock.getMinutes()).padStart(2, "0");
+
+  if (!authReady) return <main className="desktop"><div className="auth-loading">ProxyJake wordt gestart…</div></main>;
+  if (!supabase) return <main className="desktop"><div className="auth-loading">Accountconfiguratie ontbreekt. Stel VITE_SUPABASE_ANON_KEY in bij de deployment.</div></main>;
+  if (!user) return <main className="desktop"><AuthPanel onDone={()=>{}}/></main>;
 
   return <main className="desktop">
     <header className="topbar">
       <button className="brand" onClick={() => setTab("home")}><span className="brand-icon"><Compass size={19}/></span><span>proxy<span>jake</span></span></button>
-      <div className="top-center"><span className="live-dot"/><span>YOUR WEB WORKSPACE</span></div>
-      <div className="top-actions"><button className="icon-btn" title="Meldingen"><Bell size={17}/></button><button className="profile" title="Profiel">J</button></div>
+      <div className="top-center"><span className="live-dot"/><span>LEARNING BY JAKE</span></div>
+      <div className="top-actions"><button className="icon-btn" title="Geschiedenis" onClick={()=>setShowHistory(!showHistory)}><History size={17}/></button><button className="profile" title={user.email}>{(user.email||"P")[0].toUpperCase()}</button><button className="icon-btn" title="Uitloggen" onClick={signOut}><LogOut size={17}/></button></div>
     </header>
 
-    <section className="hero">
-      <div className="hero-copy"><div className="eyebrow"><Sparkles size={13}/> YOUR SPACE ON THE WEB</div>
-        <h1>{hour}:{minute}<span className="time-dot">.</span></h1>
-        <p>{clock.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} <span>·</span> Welkom terug.</p>
-      </div>
-      <div className="hero-orb"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><div className="orb-core"><Globe2 size={31}/></div></div>
-    </section>
+    {showHistory && <aside className="history-panel"><div className="history-head"><b><History size={15}/> Browsegeschiedenis</b><button className="icon-btn" onClick={()=>setShowHistory(false)}><X size={15}/></button></div>{historyItems.length ? historyItems.map(item=><button className="history-item" key={item.id} onClick={()=>navigate(item.url)}><span>{item.page_title || item.url}</span><small>{new URL(item.url).hostname} · {new Date(item.visited_at).toLocaleString("nl-NL")}</small></button>) : <p>Nog geen browsegeschiedenis.</p>}</aside>}
 
-    <section className="search-wrap">
-      <div className="searchbox"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Zoek een app of website..." /><kbd>⌘ K</kbd></div>
-    </section>
+    <section className="hero"><div className="hero-copy"><div className="eyebrow"><Sparkles size={13}/> YOUR SPACE ON THE WEB</div><h1>{hour}:{minute}<span className="time-dot">.</span></h1><p>{clock.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} <span>·</span> Welkom terug.</p></div><div className="hero-orb"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><div className="orb-core"><Globe2 size={31}/></div></div></section>
+
+    <section className="search-wrap"><div className="searchbox"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Zoek een app of website..."/></div></section>
 
     {tab === "home" ? <div className="content">
       {groups.map(group => <section className="app-group" key={group}><div className="group-heading"><h2>{group}</h2><span>{apps.filter(a => a.group === group).length} apps</span></div><div className="app-grid">{filtered.filter(a => a.group === group).map(app => <AppTile key={app.name} app={app} onOpen={openApp} favorite={favorites.includes(app.name)} onFavorite={toggleFavorite}/>)}</div></section>)}
       {filtered.length === 0 && <div className="empty"><Search size={22}/><p>Geen apps gevonden voor “{query}”</p></div>}
-      <section className="bottom-note"><ShieldCheck size={16}/><span>ProxyJake houdt je workspace overzichtelijk. Websites blijven verantwoordelijk voor hun eigen inlog- en beveiligingscontroles.</span></section>
+      <section className="bottom-note"><ShieldCheck size={16}/><span>Je accountgeschiedenis is privé. Websites behouden hun eigen inlog- en beveiligingscontroles.</span></section>
     </div> : <section className="browser-shell">
       <div className="browser-tabs"><div className="tab-active"><Globe2 size={14}/><span>{activeApp?.name || "Nieuwe pagina"}</span><button onClick={() => {setTab("home");setActiveApp(null);}}><X size={13}/></button></div><button className="new-tab" onClick={() => {setTab("home");setActiveApp(null);}}><Plus size={16}/></button><div className="tab-spacer"/><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><ShieldCheck size={16}/></button></div>
       <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => setActiveUrl(activeUrl)}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button></div>
-      {showInfo && <div className="security-pop"><ShieldCheck size={17}/><div><b>ProxyJake workspace</b><p>Dit is de browserinterface. De daadwerkelijke externe browserstream en geïsoleerde sessies worden in de backend gekoppeld.</p></div></div>}
-      <div className="browser-stage"><div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>De browserinterface staat klaar. Voor externe websites is een beveiligde browserstream-backend nodig. Sommige diensten staan weergave in een ingebed venster niet toe; ProxyJake toont dan een duidelijke melding in plaats van een vastgelopen laadscherm.</p><div className="stage-actions"><button className="primary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button>{activeUrl && <a href={activeUrl} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Open extern</a>}</div><div className="stage-foot"><ShieldCheck size={14}/> Geen wachtwoorden delen met onbekende websites</div></div></div>
+      <div className="browser-brandline">LEARNING BY JAKE <span>·</span> {activeApp?.name || (activeUrl ? new URL(activeUrl).hostname : "PROXYJAKE BROWSER")}</div>
+      {showInfo && <div className="security-pop"><ShieldCheck size={17}/><div><b>ProxyJake workspace</b><p>Je browsegeschiedenis wordt aan je account gekoppeld. Blijvende website-logins vereisen nog een versleuteld, persoonlijk browserprofiel op de browser-worker.</p></div></div>}
+      <div className="browser-stage"><div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>De browserinterface en accountgeschiedenis zijn gekoppeld. De externe browserstream en versleutelde opslag van websitecookies worden nog op de geïsoleerde browser-worker aangesloten. Websites kunnen eigen beperkingen op ingebedde weergave blijven toepassen.</p><div className="stage-actions"><button className="primary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button>{activeUrl && <a href={activeUrl} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Open extern</a>}</div><div className="stage-foot"><ShieldCheck size={14}/> Deel nooit je wachtwoord met ProxyJake</div></div></div>
     </section>}
-
-    <footer className="footer"><span>© 2026 ProxyJake</span><span><span className="status-dot"/> ALL SYSTEMS READY <i>·</i> PREVIEW 0.1</span><button onClick={() => setShowInfo(!showInfo)}><Settings size={14}/> Instellingen</button></footer>
+    <footer className="footer"><span>© 2026 ProxyJake</span><span><span className="status-dot"/> ACCOUNT ACTIVE <i>·</i> PREVIEW 0.2</span><button onClick={() => setShowInfo(!showInfo)}><Settings size={14}/> Instellingen</button></footer>
   </main>;
 }
