@@ -70,7 +70,7 @@ export default function App() {
   const [address, setAddress] = useState("");
   const [activeUrl, setActiveUrl] = useState("");
   const [activeApp, setActiveApp] = useState(null);
-  const [favorites, setFavorites] = useState(["Somtoday", "Google Classroom", "ChatGPT", "YouTube"]);
+  const [favorites, setFavorites] = useState([]);
   const [tab, setTab] = useState("home");
   const [showInfo, setShowInfo] = useState(false);
   const [historyItems, setHistoryItems] = useState([]);
@@ -90,6 +90,16 @@ export default function App() {
       .then(({data}) => setHistoryItems(data || []));
   }, [user]);
 
+  useEffect(() => {
+    if (!supabase || !user) { setFavorites([]); return; }
+    let alive = true;
+    supabase.from("user_favorites").select("app_key").order("created_at", { ascending: true })
+      .then(({ data, error }) => {
+        if (alive && !error) setFavorites((data || []).map(row => row.app_key));
+      });
+    return () => { alive = false; };
+  }, [user]);
+
   const filtered = useMemo(() => apps.filter(a => (a.name + " " + a.group).toLowerCase().includes(query.toLowerCase())), [query]);
   const openApp = app => { setActiveApp(app); setActiveUrl(app.url); setAddress(app.url.replace(/^https?:\/\//, "")); setTab("browser"); setShowHistory(false); };
   const navigate = async value => {
@@ -105,7 +115,17 @@ export default function App() {
       setHistoryItems(data || []);
     }
   };
-  const toggleFavorite = name => setFavorites(v => v.includes(name) ? v.filter(x => x !== name) : [...v, name]);
+  const toggleFavorite = async name => {
+    if (!supabase || !user) return;
+    const isFavorite = favorites.includes(name);
+    setFavorites(current => isFavorite ? current.filter(x => x !== name) : [...current, name]);
+    const result = isFavorite
+      ? await supabase.from("user_favorites").delete().eq("user_id", user.id).eq("app_key", name)
+      : await supabase.from("user_favorites").insert({ user_id: user.id, app_key: name });
+    if (result.error) {
+      setFavorites(current => isFavorite ? [...current, name] : current.filter(x => x !== name));
+    }
+  };
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); setTab("home"); };
   const hour = String(clock.getHours()).padStart(2, "0"), minute = String(clock.getMinutes()).padStart(2, "0");
 
