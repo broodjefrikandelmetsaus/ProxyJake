@@ -24,6 +24,8 @@ let session = null;
 let processes = [];
 let viewerToken = null;
 let ownerId = null;
+let browserTabs = new Map();
+let activeTabId = null;
 let closing = false;
 
 async function authenticatedUser(req, res, next) {
@@ -63,6 +65,8 @@ async function stopBrowser() {
     processes = [];
     viewerToken = null;
     ownerId = null;
+    browserTabs.clear();
+    activeTabId = null;
     await rm("/tmp/proxyjake-session", { recursive: true, force: true });
   } finally {
     closing = false;
@@ -84,12 +88,15 @@ app.post("/api/browser/start", authenticatedUser, async (req, res) => {
     const browser = await pwChromium.launchPersistentContext("/tmp/proxyjake-session", {
       headless: false,
       executablePath: pwChromium.executablePath(),
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--start-maximized", "--window-size=1440,900", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1"]
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--kiosk", "--window-size=1440,900", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1"]
     });
     session = browser;
     ownerId = req.user.id;
     viewerToken = randomBytes(32).toString("hex");
-    res.json({ active: true, viewerToken });
+    const firstPage = browser.pages()[0] || await browser.newPage();
+    activeTabId = randomBytes(8).toString("hex");
+    browserTabs.set(activeTabId, firstPage);
+    res.json({ active: true, viewerToken, tabId: activeTabId });
   } catch (error) {
     await stopBrowser();
     res.status(500).json({ error: "The temporary browser could not start. Check the Codespaces setup log." });
@@ -117,8 +124,11 @@ app.post("/api/browser/navigate", authenticatedUser, async (req, res) => {
     return res.status(400).json({ error: "Enter a valid http or https address." });
   }
   try {
-    const pages = session.pages();
-    const page = pages.at(-1) || await session.newPage();
+    const tabId = req.body?.tabId || activeTabId;
+    const page = browserTabs.get(tabId);
+    if (!page) return res.status(404).json({ error: "This browser tab no longer exists." });
+    activeTabId = tabId;
+    await page.bringToFront();
     await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
     res.json({ url: page.url(), title: await page.title().catch(() => url.hostname) });
   } catch {
@@ -129,8 +139,11 @@ app.post("/api/browser/navigate", authenticatedUser, async (req, res) => {
 app.post("/api/browser/action", authenticatedUser, async (req, res) => {
   if (!session || ownerId !== req.user.id) return res.status(409).json({ error: "Start your temporary browser first." });
   const action = req.body?.action;
-  const page = session.pages().at(-1);
+  const tabId = req.body?.tabId || activeTabId;
+  const page = browserTabs.get(tabId);
   if (!page) return res.status(409).json({ error: "No browser tab is open." });
+  activeTabId = tabId;
+  await page.bringToFront();
   try {
     if (action === "back") await page.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
     else if (action === "forward") await page.goForward({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
@@ -142,12 +155,25 @@ app.post("/api/browser/action", authenticatedUser, async (req, res) => {
   }
 });
 
+app.post("/api/browser/switch-tab", authenticatedUser, async (req, res) => {
+  if (!session || ownerId !== req.user.id) return res.status(409).json({ error: "Start your temporary browser first." });
+  const tabId = String(req.body?.tabId || "");
+  const page = browserTabs.get(tabId);
+  if (!page) return res.status(404).json({ error: "This browser tab no longer exists." });
+  activeTabId = tabId;
+  await page.bringToFront();
+  res.json({ tabId, url: page.url(), title: await page.title().catch(() => "") });
+});
+
 app.post("/api/browser/new-tab", authenticatedUser, async (req, res) => {
   if (!session || ownerId !== req.user.id) return res.status(409).json({ error: "Start your temporary browser first." });
   try {
     const page = await session.newPage();
+    const tabId = randomBytes(8).toString("hex");
+    browserTabs.set(tabId, page);
+    activeTabId = tabId;
     await page.goto("https://www.google.com", { waitUntil: "domcontentloaded", timeout: 30000 });
-    res.json({ url: page.url(), title: await page.title().catch(() => "New tab") });
+    res.json({ tabId, url: page.url(), title: await page.title().catch(() => "New tab") });
   } catch {
     res.status(502).json({ error: "A new browser tab could not be opened." });
   }
