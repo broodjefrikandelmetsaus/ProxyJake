@@ -18,3 +18,5 @@
 .secondary-btn{border:1px solid #ffffff20;border-radius:10px;background:#1b1c25;color:#c9cad5;padding:11px 15px;display:flex;align-items:center;gap:8px;font-size:12px}
 .browser-error{color:#ff9da7!important;font-size:12px!important;margin-top:12px!important}
 @media(max-width:700px){.remote-browser{min-height:480px}.browser-stage:has(.remote-browser){min-height:480px}.stop-browser{padding:6px 7px;font-size:9px}}
+
+.tab-active{cursor:pointer;flex:none}.tab-active.selected{background:#24252d;border-bottom-color:#24252d;color:#e5e5ee}.tab-active:not(.selected){background:#1b1c23;color:#858795}.browser-tabs{overflow-x:auto;align-items:end}.browser-tabs .tab-active{max-width:210px}
