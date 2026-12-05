@@ -81,12 +81,11 @@ app.post("/api/browser/start", authenticatedUser, async (req, res) => {
     startProcess("x11vnc", ["-display", ":99", "-localhost", "-forever", "-shared", "-rfbport", "5900", "-nopw"]);
     startProcess("websockify", ["--web", "/usr/share/novnc", "6080", "127.0.0.1:5900"]);
     await new Promise(resolve => setTimeout(resolve, 700));
-    startProcess("node", ["-e", "setTimeout(()=>{}, 2147483647)"]); // keep process group bookkeeping independent of browser lifetime
     const { chromium: pwChromium } = await import("playwright");
-    const browser = await pwChromium.launch({
+    const browser = await pwChromium.launchPersistentContext("/tmp/proxyjake-session", {
       headless: false,
       executablePath: pwChromium.executablePath(),
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--kiosk", "--window-size=1440,900", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1", "--user-data-dir=/tmp/proxyjake-session"]
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--kiosk", "--window-size=1440,900", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1"]
     });
     session = browser;
     ownerId = req.user.id;
@@ -119,7 +118,7 @@ app.post("/api/browser/navigate", authenticatedUser, async (req, res) => {
     return res.status(400).json({ error: "Enter a valid http or https address." });
   }
   try {
-    const pages = session.contexts()[0].pages();
+    const pages = session.pages();
     const page = pages[0] || await session.newPage();
     await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
     res.json({ url: page.url(), title: await page.title().catch(() => url.hostname) });
