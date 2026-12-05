@@ -160,6 +160,22 @@ export default function App() {
       setHistoryItems(data || []);
     }
   };
+  const browserAction = async action => {
+    if (!browserActive) return;
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/browser/action", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ action }) });
+    const result = await response.json();
+    if (response.ok && result.url) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); }
+    else if (!response.ok) setBrowserError(result.error || "Browseractie mislukt.");
+  };
+  const newBrowserTab = async () => {
+    if (!browserActive) { setTab("home"); return; }
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/browser/new-tab", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
+    const result = await response.json();
+    if (response.ok) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setActiveApp(null); }
+    else setBrowserError(result.error || "Nieuw tabblad openen is mislukt.");
+  };
   const toggleFavorite = async name => {
     if (!supabase || !user) return;
     const isFavorite = favorites.includes(name);
@@ -196,9 +212,9 @@ export default function App() {
       {filtered.length === 0 && <div className="empty"><Search size={22}/><p>Geen apps gevonden voor “{query}”</p></div>}
       <section className="bottom-note"><ShieldCheck size={16}/><span>Je accountgeschiedenis is privé. Websites behouden hun eigen inlog- en beveiligingscontroles.</span></section>
     </div> : <section className="browser-shell">
-      <div className="browser-tabs"><div className="tab-active"><Globe2 size={14}/><span>{activeApp?.name || "Nieuwe pagina"}</span><button onClick={() => {setTab("home");setActiveApp(null);}}><X size={13}/></button></div><button className="new-tab" onClick={() => {setTab("home");setActiveApp(null);}}><Plus size={16}/></button><div className="tab-spacer"/><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><ShieldCheck size={16}/></button></div>
+      <div className="browser-tabs"><div className="tab-active"><Globe2 size={14}/><span>{activeApp?.name || "Nieuwe pagina"}</span><button onClick={() => {setTab("home");setActiveApp(null);}}><X size={13}/></button></div><button className="new-tab" onClick={newBrowserTab}><Plus size={16}/></button><div className="tab-spacer"/><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><ShieldCheck size={16}/></button></div>
       <div className="browser-brandline">LEARNING BY JAKE <span>·</span> {activeApp?.name || (activeUrl ? new URL(activeUrl).hostname : "PROXYJAKE BROWSER")}</div>
-      <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => setActiveUrl(activeUrl)}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button>{browserActive && <button className="stop-browser" onClick={() => stopBrowser()}>Browser stoppen</button>}</div>
+      <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => browserAction("back")}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => browserAction("forward")}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => browserAction("reload")}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button>{browserActive && <button className="stop-browser" onClick={() => stopBrowser()}>Browser stoppen</button>}</div>
       {showInfo && <div className="security-pop"><ShieldCheck size={17}/><div><b>ProxyJake workspace</b><p>Je browsegeschiedenis wordt aan je account gekoppeld. Blijvende website-logins vereisen nog een versleuteld, persoonlijk browserprofiel op de browser-worker.</p></div></div>}
       <div className="browser-stage">{browserActive && browserToken ? <iframe className="remote-browser" title="ProxyJake tijdelijke browser" src={`/remote/${browserToken}/viewer.html`} allow="clipboard-read; clipboard-write" /> : <div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>Start een tijdelijke Chromium-browser in je eigen Codespace. Je websitecookies blijven alleen bestaan zolang deze browsersessie open is; bij afsluiten wordt het tijdelijke profiel gewist. Sommige websites blokkeren externe browsers of ingebedde weergave.</p><div className="stage-actions"><button className="primary-btn" onClick={startBrowser} disabled={browserBusy}><Globe2 size={15}/> {browserBusy ? "Browser starten..." : "Start tijdelijke browser"}</button><button className="secondary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button></div>{browserError && <p className="browser-error">{browserError}</p>}<div className="stage-foot"><ShieldCheck size={14}/> Cookies en sessies worden gewist als je ProxyJake afsluit</div></div>}</div>
     </section>}
