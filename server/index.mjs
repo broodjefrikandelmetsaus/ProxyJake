@@ -202,4 +202,6 @@ server.on("upgrade", (req, socket, head) => {
 
 process.on("SIGINT", async () => { await stopBrowser(); process.exit(0); });
 process.on("SIGTERM", async () => { await stopBrowser(); process.exit(0); });
-server.listen(PORT, "127.0.0.1", () => console.log(`ProxyJake session broker listening on ${PORT}`));
+server.get("/api/health", (_req, res) => res.json({ ok: true, service: "LearningSpace browser broker" }));
+server.listen(PORT, "127.0.0.1", () => console.log(`LearningSpace browser broker listening on ${PORT}`));
+server.on("error", error => { console.error("Browser broker server error:", error); process.exitCode = 1; });
