@@ -75,6 +75,10 @@ export default function App() {
   const [showInfo, setShowInfo] = useState(false);
   const [historyItems, setHistoryItems] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [browserActive, setBrowserActive] = useState(false);
+  const [browserToken, setBrowserToken] = useState("");
+  const [browserBusy, setBrowserBusy] = useState(false);
+  const [browserError, setBrowserError] = useState("");
   const [clock] = useState(() => new Date());
 
   useEffect(() => {
@@ -126,7 +130,7 @@ export default function App() {
       setFavorites(current => isFavorite ? [...current, name] : current.filter(x => x !== name));
     }
   };
-  const signOut = async () => { if (supabase) await supabase.auth.signOut(); setTab("home"); };
+  const signOut = async () => { if (browserActive) await stopBrowser(); if (supabase) await supabase.auth.signOut(); setTab("home"); };
   const hour = String(clock.getHours()).padStart(2, "0"), minute = String(clock.getMinutes()).padStart(2, "0");
 
   if (!authReady) return <main className="desktop"><div className="auth-loading">ProxyJake wordt gestart…</div></main>;
@@ -153,9 +157,9 @@ export default function App() {
     </div> : <section className="browser-shell">
       <div className="browser-tabs"><div className="tab-active"><Globe2 size={14}/><span>{activeApp?.name || "Nieuwe pagina"}</span><button onClick={() => {setTab("home");setActiveApp(null);}}><X size={13}/></button></div><button className="new-tab" onClick={() => {setTab("home");setActiveApp(null);}}><Plus size={16}/></button><div className="tab-spacer"/><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><ShieldCheck size={16}/></button></div>
       <div className="browser-brandline">LEARNING BY JAKE <span>·</span> {activeApp?.name || (activeUrl ? new URL(activeUrl).hostname : "PROXYJAKE BROWSER")}</div>
-      <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => setActiveUrl(activeUrl)}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button></div>
+      <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => setActiveUrl(activeUrl)}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button>{browserActive && <button className="stop-browser" onClick={() => stopBrowser()}>Browser stoppen</button>}</div>
       {showInfo && <div className="security-pop"><ShieldCheck size={17}/><div><b>ProxyJake workspace</b><p>Je browsegeschiedenis wordt aan je account gekoppeld. Blijvende website-logins vereisen nog een versleuteld, persoonlijk browserprofiel op de browser-worker.</p></div></div>}
-      <div className="browser-stage"><div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>De browserinterface en accountgeschiedenis zijn gekoppeld. De externe browserstream en versleutelde opslag van websitecookies worden nog op de geïsoleerde browser-worker aangesloten. Websites kunnen eigen beperkingen op ingebedde weergave blijven toepassen.</p><div className="stage-actions"><button className="primary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button>{activeUrl && <a href={activeUrl} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Open extern</a>}</div><div className="stage-foot"><ShieldCheck size={14}/> Deel nooit je wachtwoord met ProxyJake</div></div></div>
+      <div className="browser-stage">{browserActive && browserToken ? <iframe className="remote-browser" title="ProxyJake tijdelijke browser" src={`/remote/${browserToken}/viewer.html`} allow="clipboard-read; clipboard-write" /> : <div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>De browserinterface en accountgeschiedenis zijn gekoppeld. De externe browserstream en versleutelde opslag van websitecookies worden nog op de geïsoleerde browser-worker aangesloten. Websites kunnen eigen beperkingen op ingebedde weergave blijven toepassen.</p><div className="stage-actions"><button className="primary-btn" onClick={startBrowser} disabled={browserBusy}><Globe2 size={15}/> {browserBusy ? "Browser starten..." : "Start tijdelijke browser"}</button><button className="secondary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button></div>{browserError && <p className="browser-error">{browserError}</p>}<div className="stage-foot"><ShieldCheck size={14}/> Cookies en sessies worden gewist als je ProxyJake afsluit</div></div>}</div>
     </section>}
     <footer className="footer"><span>© 2026 ProxyJake</span><span><span className="status-dot"/> ACCOUNT ACTIVE <i>·</i> PREVIEW 0.2</span><button onClick={() => setShowInfo(!showInfo)}><Settings size={14}/> Instellingen</button></footer>
   </main>;
