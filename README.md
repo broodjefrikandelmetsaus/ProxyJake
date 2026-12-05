@@ -24,7 +24,7 @@ ProxyJake is a laptop-style web workspace with a searchable app launcher, person
    ```
 6. Open the forwarded **5173** port. Sign in to ProxyJake and choose **Start tijdelijke browser**.
 
-The Codespace port is configured as **private**. Do not change it to public. The browser-control broker listens only on localhost and is reached through the Vite proxy. Do not share the Codespace URL or viewer link.
+The Codespace port is configured as **private**. Do not change it to public. The browser-control broker listens only on localhost and is reached through the Vite proxy. Do not share the Codespace URL or viewer link.\n\nIn Supabase Dashboard → Authentication → URL Configuration, add `https://*.app.github.dev/**` to the allowed Redirect URLs so email-confirmation links can return to the Codespace. Keep the existing Site URL unchanged.
 
 ### €0 usage guardrails
 
