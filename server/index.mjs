@@ -75,11 +75,11 @@ async function stopBrowser() {
 
 app.post("/api/browser/start", authenticatedUser, async (req, res) => {
   if (session && ownerId !== req.user.id) return res.status(409).json({ error: "Another account owns this temporary browser session." });
-  if (session) return res.json({ viewerToken, active: true });
+  if (session) return res.json({ viewerToken, active: true, tabId: activeTabId });
   try {
     await rm("/tmp/proxyjake-session", { recursive: true, force: true });
     processes = [];
-    startProcess("Xvfb", [":99", "-screen", "0", "1440x900x24", "-ac"]);
+    startProcess("Xvfb", [":99", "-screen", "0", "1440x900x24", "-ac", "-nolisten", "tcp"]);
     await new Promise(resolve => setTimeout(resolve, 900));
     startProcess("x11vnc", ["-display", ":99", "-localhost", "-forever", "-shared", "-rfbport", "5900", "-nopw"]);
     startProcess("websockify", ["--web", "/usr/share/novnc", "--listen=127.0.0.1", "6080", "127.0.0.1:5900"]);
