@@ -3,7 +3,8 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { createProxyServer } from "http-proxy";
+import httpProxy from "http-proxy";
+const { createProxyServer } = httpProxy;
 import { createClient } from "@supabase/supabase-js";
 
 const PORT = 3001;
