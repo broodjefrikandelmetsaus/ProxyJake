@@ -8,7 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 
 const PORT = 3001;
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || "https://xwobalssqfjvnnnqvzqe.supabase.co";
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY;
+const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_1kicsqJJp2G41V7BwBJ2nA_lR-3_L1-";
 const app = express();
 const server = http.createServer(app);
 const proxy = createProxyServer({ target: "http://127.0.0.1:6080", ws: true, changeOrigin: true });
