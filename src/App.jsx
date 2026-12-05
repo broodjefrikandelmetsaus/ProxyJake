@@ -105,11 +105,52 @@ export default function App() {
   }, [user]);
 
   const filtered = useMemo(() => apps.filter(a => (a.name + " " + a.group).toLowerCase().includes(query.toLowerCase())), [query]);
-  const openApp = app => { setActiveApp(app); setActiveUrl(app.url); setAddress(app.url.replace(/^https?:\/\//, "")); setTab("browser"); setShowHistory(false); };
+  const openApp = app => { setActiveApp(app); setTab("browser"); setShowHistory(false); navigate(app.url); };
+  const startBrowser = async () => {
+    if (!supabase || browserBusy) return;
+    setBrowserBusy(true); setBrowserError("");
+    try {
+      const { data } = await supabase.auth.getSession();
+      const auth = { Authorization: `Bearer ${data.session?.access_token || ""}` };
+      const response = await fetch("/api/browser/start", { method: "POST", headers: auth });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Browser starten is mislukt.");
+      setBrowserToken(result.viewerToken); setBrowserActive(true);
+      const firstUrl = activeUrl || "https://www.google.com";
+      const nav = await fetch("/api/browser/navigate", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: firstUrl }) });
+      const navResult = await nav.json();
+      if (!nav.ok) throw new Error(navResult.error || "Website openen is mislukt.");
+      setActiveUrl(navResult.url); setAddress(navResult.url.replace(/^https?:\/\//, ""));
+    } catch (error) { setBrowserError(error.message); }
+    finally { setBrowserBusy(false); }
+  };
+  const stopBrowser = async (keepalive = false) => {
+    try {
+      const { data } = await supabase.auth.getSession();
+      await fetch("/api/browser/stop", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token || ""}` }, keepalive });
+    } catch {}
+    setBrowserActive(false); setBrowserToken("");
+  };
+  useEffect(() => {
+    if (!browserActive) return;
+    const closeSession = async () => {
+      const { data } = await supabase.auth.getSession();
+      fetch("/api/browser/stop", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token || ""}` }, keepalive: true }).catch(() => {});
+    };
+    window.addEventListener("pagehide", closeSession);
+    return () => window.removeEventListener("pagehide", closeSession);
+  }, [browserActive]);
   const navigate = async value => {
     const raw = value.trim(); if (!raw) return;
     const url = /^https?:\/\//i.test(raw) ? raw : raw.includes(".") && !raw.includes(" ") ? "https://" + raw : "https://www.google.com/search?q=" + encodeURIComponent(raw);
     setActiveUrl(url); setAddress(url.replace(/^https?:\/\//, "")); setActiveApp(apps.find(a => url.includes(new URL(a.url).hostname)) || null); setTab("browser"); setShowHistory(false);
+    if (browserActive) {
+      const { data: authData } = await supabase.auth.getSession();
+      const response = await fetch("/api/browser/navigate", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${authData.session?.access_token || ""}` }, body: JSON.stringify({ url }) });
+      const result = await response.json();
+      if (!response.ok) setBrowserError(result.error || "Navigeren is mislukt.");
+      else { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setBrowserError(""); }
+    }
     if (supabase && user && /^https?:\/\//i.test(url)) {
       const title = apps.find(a => url.includes(new URL(a.url).hostname))?.name || new URL(url).hostname;
       const { data: existing } = await supabase.from("browsing_history").select("id,visit_count").eq("user_id",user.id).eq("url",url).maybeSingle();
@@ -159,7 +200,7 @@ export default function App() {
       <div className="browser-brandline">LEARNING BY JAKE <span>·</span> {activeApp?.name || (activeUrl ? new URL(activeUrl).hostname : "PROXYJAKE BROWSER")}</div>
       <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => {}}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => setActiveUrl(activeUrl)}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button>{browserActive && <button className="stop-browser" onClick={() => stopBrowser()}>Browser stoppen</button>}</div>
       {showInfo && <div className="security-pop"><ShieldCheck size={17}/><div><b>ProxyJake workspace</b><p>Je browsegeschiedenis wordt aan je account gekoppeld. Blijvende website-logins vereisen nog een versleuteld, persoonlijk browserprofiel op de browser-worker.</p></div></div>}
-      <div className="browser-stage">{browserActive && browserToken ? <iframe className="remote-browser" title="ProxyJake tijdelijke browser" src={`/remote/${browserToken}/viewer.html`} allow="clipboard-read; clipboard-write" /> : <div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>De browserinterface en accountgeschiedenis zijn gekoppeld. De externe browserstream en versleutelde opslag van websitecookies worden nog op de geïsoleerde browser-worker aangesloten. Websites kunnen eigen beperkingen op ingebedde weergave blijven toepassen.</p><div className="stage-actions"><button className="primary-btn" onClick={startBrowser} disabled={browserBusy}><Globe2 size={15}/> {browserBusy ? "Browser starten..." : "Start tijdelijke browser"}</button><button className="secondary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button></div>{browserError && <p className="browser-error">{browserError}</p>}<div className="stage-foot"><ShieldCheck size={14}/> Cookies en sessies worden gewist als je ProxyJake afsluit</div></div>}</div>
+      <div className="browser-stage">{browserActive && browserToken ? <iframe className="remote-browser" title="ProxyJake tijdelijke browser" src={`/remote/${browserToken}/viewer.html`} allow="clipboard-read; clipboard-write" /> : <div className="stage-card"><div className="stage-icon"><Globe2 size={27}/></div><h2>{activeApp ? activeApp.name : "Jouw browser, jouw ruimte."}</h2><p>Start een tijdelijke Chromium-browser in je eigen Codespace. Je websitecookies blijven alleen bestaan zolang deze browsersessie open is; bij afsluiten wordt het tijdelijke profiel gewist. Sommige websites blokkeren externe browsers of ingebedde weergave.</p><div className="stage-actions"><button className="primary-btn" onClick={startBrowser} disabled={browserBusy}><Globe2 size={15}/> {browserBusy ? "Browser starten..." : "Start tijdelijke browser"}</button><button className="secondary-btn" onClick={() => setTab("home")}><Home size={15}/> Terug naar start</button></div>{browserError && <p className="browser-error">{browserError}</p>}<div className="stage-foot"><ShieldCheck size={14}/> Cookies en sessies worden gewist als je ProxyJake afsluit</div></div>}</div>
     </section>}
     <footer className="footer"><span>© 2026 ProxyJake</span><span><span className="status-dot"/> ACCOUNT ACTIVE <i>·</i> PREVIEW 0.2</span><button onClick={() => setShowInfo(!showInfo)}><Settings size={14}/> Instellingen</button></footer>
   </main>;
