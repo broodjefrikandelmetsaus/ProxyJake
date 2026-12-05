@@ -5,7 +5,6 @@ import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { createProxyServer } from "http-proxy";
 import { createClient } from "@supabase/supabase-js";
-import { chromium } from "playwright";
 
 const PORT = 3001;
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || "https://xwobalssqfjvnnnqvzqe.supabase.co";
@@ -79,13 +78,13 @@ app.post("/api/browser/start", authenticatedUser, async (req, res) => {
     startProcess("Xvfb", [":99", "-screen", "0", "1440x900x24", "-ac"]);
     await new Promise(resolve => setTimeout(resolve, 900));
     startProcess("x11vnc", ["-display", ":99", "-localhost", "-forever", "-shared", "-rfbport", "5900", "-nopw"]);
-    startProcess("websockify", ["--web", "/usr/share/novnc", "6080", "127.0.0.1:5900"]);
+    startProcess("websockify", ["--web", "/usr/share/novnc", "--listen=127.0.0.1", "6080", "127.0.0.1:5900"]);
     await new Promise(resolve => setTimeout(resolve, 700));
     const { chromium: pwChromium } = await import("playwright");
     const browser = await pwChromium.launchPersistentContext("/tmp/proxyjake-session", {
       headless: false,
       executablePath: pwChromium.executablePath(),
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--kiosk", "--window-size=1440,900", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1"]
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--start-maximized", "--window-size=1440,900", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1"]
     });
     session = browser;
     ownerId = req.user.id;
@@ -129,7 +128,7 @@ app.post("/api/browser/navigate", authenticatedUser, async (req, res) => {
 
 app.get("/remote/:token/viewer.html", (req, res) => {
   if (!viewerToken || req.params.token !== viewerToken) return res.sendStatus(404);
-  res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><style>html,body,#screen{margin:0;width:100%;height:100%;overflow:hidden;background:#101116}canvas{width:100%;height:100%;object-fit:contain}</style></head><body><div id="screen"></div><script type="module">import RFB from '/remote/${viewerToken}/core/rfb.js';const target=document.getElementById('screen');const scheme=location.protocol==='https:'?'wss':'ws';const rfb=new RFB(target,`${scheme}://${location.host}/remote/${viewerToken}/websockify`);rfb.scaleViewport=true;rfb.resizeSession=true;rfb.show dotCursor=true;window.addEventListener('pagehide',()=>rfb.disconnect());</script></body></html>`.replace("rfb.show dotCursor=true;", "rfb.showDotCursor=true;"));
+  res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><style>html,body,#screen{margin:0;width:100%;height:100%;overflow:hidden;background:#101116}canvas{width:100%;height:100%;object-fit:contain}</style></head><body><div id="screen"></div><script type="module">import RFB from '/remote/${viewerToken}/core/rfb.js';const target=document.getElementById('screen');const scheme=location.protocol==='https:'?'wss':'ws';const rfb=new RFB(target,scheme+'://'+location.host+'/remote/${viewerToken}/websockify');rfb.scaleViewport=true;rfb.resizeSession=true;rfb.showDotCursor=true;window.addEventListener('pagehide',()=>rfb.disconnect());</script></body></html>`);
 });
 
 app.use("/remote/:token", (req, res, next) => {
