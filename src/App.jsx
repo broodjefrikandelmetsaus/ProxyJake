@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://xwobalssqfjvnnnqvzqe.supabase.co";
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_1kicsqJJp2G41V7BwBJ2nA_lR-3_L1-";
 const supabase = SUPABASE_KEY ? createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const apps = [
@@ -44,7 +44,7 @@ function AuthPanel({ onDone }) {
     e.preventDefault(); if (!supabase) return;
     setBusy(true); setMessage("");
     const result = mode === "signup"
-      ? await supabase.auth.signUp({ email, password })
+      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } })
       : await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (result.error) setMessage(result.error.message);
