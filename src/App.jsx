@@ -77,6 +77,8 @@ export default function App() {
   const [showHistory, setShowHistory] = useState(false);
   const [browserActive, setBrowserActive] = useState(false);
   const [browserToken, setBrowserToken] = useState("");
+  const [browserTabs, setBrowserTabs] = useState([]);
+  const [activeBrowserTabId, setActiveBrowserTabId] = useState("");
   const [browserBusy, setBrowserBusy] = useState(false);
   const [browserError, setBrowserError] = useState("");
   const [clock] = useState(() => new Date());
@@ -115,9 +117,9 @@ export default function App() {
       const response = await fetch("/api/browser/start", { method: "POST", headers: auth });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Browser starten is mislukt.");
-      setBrowserToken(result.viewerToken); setBrowserActive(true);
+      setBrowserToken(result.viewerToken); setBrowserActive(true); setActiveBrowserTabId(result.tabId); setBrowserTabs([{ id: result.tabId, label: "Startpagina" }]);
       const firstUrl = activeUrl || "https://www.google.com";
-      const nav = await fetch("/api/browser/navigate", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: firstUrl }) });
+      const nav = await fetch("/api/browser/navigate", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: firstUrl, tabId: result.tabId }) });
       const navResult = await nav.json();
       if (!nav.ok) throw new Error(navResult.error || "Website openen is mislukt.");
       setActiveUrl(navResult.url); setAddress(navResult.url.replace(/^https?:\/\//, ""));
@@ -129,7 +131,7 @@ export default function App() {
       const { data } = await supabase.auth.getSession();
       await fetch("/api/browser/stop", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token || ""}` }, keepalive });
     } catch {}
-    setBrowserActive(false); setBrowserToken("");
+    setBrowserActive(false); setBrowserToken(""); setBrowserTabs([]); setActiveBrowserTabId("");
   };
   useEffect(() => {
     if (!browserActive) return;
@@ -149,7 +151,7 @@ export default function App() {
       const response = await fetch("/api/browser/navigate", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${authData.session?.access_token || ""}` }, body: JSON.stringify({ url }) });
       const result = await response.json();
       if (!response.ok) setBrowserError(result.error || "Navigeren is mislukt.");
-      else { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setBrowserError(""); }
+      else { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setBrowserError(""); setBrowserTabs(current => current.map(tab => tab.id === activeBrowserTabId ? { ...tab, label: new URL(result.url).hostname } : tab)); }
     }
     if (supabase && user && /^https?:\/\//i.test(url)) {
       const title = apps.find(a => url.includes(new URL(a.url).hostname))?.name || new URL(url).hostname;
@@ -163,7 +165,7 @@ export default function App() {
   const browserAction = async action => {
     if (!browserActive) return;
     const { data } = await supabase.auth.getSession();
-    const response = await fetch("/api/browser/action", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ action }) });
+    const response = await fetch("/api/browser/action", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ action, tabId: activeBrowserTabId }) });
     const result = await response.json();
     if (response.ok && result.url) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); }
     else if (!response.ok) setBrowserError(result.error || "Browseractie mislukt.");
@@ -173,8 +175,15 @@ export default function App() {
     const { data } = await supabase.auth.getSession();
     const response = await fetch("/api/browser/new-tab", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
     const result = await response.json();
-    if (response.ok) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setActiveApp(null); }
+    if (response.ok) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setActiveApp(null); setActiveBrowserTabId(result.tabId); setBrowserTabs(current => [...current, { id: result.tabId, label: "Nieuw tabblad" }]); }
     else setBrowserError(result.error || "Nieuw tabblad openen is mislukt.");
+  };
+  const switchBrowserTab = async tabId => {
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/browser/switch-tab", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ tabId }) });
+    const result = await response.json();
+    if (response.ok) { setActiveBrowserTabId(tabId); setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setActiveApp(null); }
+    else setBrowserError(result.error || "Tabblad wisselen is mislukt.");
   };
   const toggleFavorite = async name => {
     if (!supabase || !user) return;
@@ -212,7 +221,7 @@ export default function App() {
       {filtered.length === 0 && <div className="empty"><Search size={22}/><p>Geen apps gevonden voor “{query}”</p></div>}
       <section className="bottom-note"><ShieldCheck size={16}/><span>Je accountgeschiedenis is privé. Websites behouden hun eigen inlog- en beveiligingscontroles.</span></section>
     </div> : <section className="browser-shell">
-      <div className="browser-tabs"><div className="tab-active"><Globe2 size={14}/><span>{activeApp?.name || "Nieuwe pagina"}</span><button onClick={() => {setTab("home");setActiveApp(null);}}><X size={13}/></button></div><button className="new-tab" onClick={newBrowserTab}><Plus size={16}/></button><div className="tab-spacer"/><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><ShieldCheck size={16}/></button></div>
+      <div className="browser-tabs">{browserTabs.length ? browserTabs.map(tabItem => <button key={tabItem.id} className={`tab-active ${activeBrowserTabId === tabItem.id ? "selected" : ""}`} onClick={() => switchBrowserTab(tabItem.id)}><Globe2 size={14}/><span>{tabItem.label}</span></button>) : <div className="tab-active"><Globe2 size={14}/><span>{activeApp?.name || "Nieuwe pagina"}</span></div>}<button className="new-tab" onClick={newBrowserTab}><Plus size={16}/></button><div className="tab-spacer"/><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><ShieldCheck size={16}/></button></div>
       <div className="browser-brandline">LEARNING BY JAKE <span>·</span> {activeApp?.name || (activeUrl ? new URL(activeUrl).hostname : "PROXYJAKE BROWSER")}</div>
       <div className="browser-toolbar"><button className="icon-btn" onClick={() => setTab("home")}><Home size={16}/></button><button className="icon-btn" onClick={() => browserAction("back")}><ArrowLeft size={16}/></button><button className="icon-btn" onClick={() => browserAction("forward")}><ArrowRight size={16}/></button><button className="icon-btn" onClick={() => browserAction("reload")}><Activity size={15}/></button><form className="addressbar" onSubmit={e => {e.preventDefault();navigate(address);}}><LockKeyhole size={13}/><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Zoek of typ een webadres"/><button type="submit"><ArrowRight size={15}/></button></form><button className="icon-btn" onClick={() => setShowInfo(!showInfo)}><MoreHorizontal size={17}/></button>{browserActive && <button className="stop-browser" onClick={() => stopBrowser()}>Browser stoppen</button>}</div>
       {showInfo && <div className="security-pop"><ShieldCheck size={17}/><div><b>ProxyJake workspace</b><p>Je browsegeschiedenis wordt aan je account gekoppeld. Blijvende website-logins vereisen nog een versleuteld, persoonlijk browserprofiel op de browser-worker.</p></div></div>}
