@@ -118,7 +118,7 @@ app.post("/api/browser/navigate", authenticatedUser, async (req, res) => {
   }
   try {
     const pages = session.pages();
-    const page = pages[0] || await session.newPage();
+    const page = pages.at(-1) || await session.newPage();
     await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
     res.json({ url: page.url(), title: await page.title().catch(() => url.hostname) });
   } catch {
