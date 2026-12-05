@@ -27,6 +27,13 @@ const apps = [
 ];
 const groups = ["School", "AI & Productiviteit", "Entertainment"];
 
+async function readApiResponse(response) {
+  const raw = await response.text();
+  if (!raw.trim()) throw new Error(`De browserserver gaf een leeg antwoord (HTTP ${response.status}). Controleer of npm run dev nog draait in Codespaces en start het zo nodig opnieuw.`);
+  try { return JSON.parse(raw); }
+  catch { throw new Error(`De browserserver gaf geen geldige JSON terug (HTTP ${response.status}). Eerste antwoord: ${raw.slice(0, 120)}`); }
+}
+
 function AppTile({ app, onOpen, favorite, onFavorite }) {
   return <button className="app-tile" onClick={() => onOpen(app)} title={app.desc}>
     <span className="tile-star" onClick={e => { e.stopPropagation(); onFavorite(app.name); }}><Star size={12} fill={favorite ? "currentColor" : "none"} /></span>
@@ -115,12 +122,12 @@ export default function App() {
       const { data } = await supabase.auth.getSession();
       const auth = { Authorization: `Bearer ${data.session?.access_token || ""}` };
       const response = await fetch("/api/browser/start", { method: "POST", headers: auth });
-      const result = await response.json();
+      const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "Browser starten is mislukt.");
       setBrowserToken(result.viewerToken); setBrowserActive(true); setActiveBrowserTabId(result.tabId); setBrowserTabs([{ id: result.tabId, label: "Startpagina" }]);
       const firstUrl = activeUrl || "https://www.google.com";
       const nav = await fetch("/api/browser/navigate", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: firstUrl, tabId: result.tabId }) });
-      const navResult = await nav.json();
+      const navResult = await readApiResponse(nav);
       if (!nav.ok) throw new Error(navResult.error || "Website openen is mislukt.");
       setActiveUrl(navResult.url); setAddress(navResult.url.replace(/^https?:\/\//, ""));
     } catch (error) { setBrowserError(error.message); }
@@ -149,7 +156,7 @@ export default function App() {
     if (browserActive) {
       const { data: authData } = await supabase.auth.getSession();
       const response = await fetch("/api/browser/navigate", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${authData.session?.access_token || ""}` }, body: JSON.stringify({ url }) });
-      const result = await response.json();
+      const result = await readApiResponse(response);
       if (!response.ok) setBrowserError(result.error || "Navigeren is mislukt.");
       else { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setBrowserError(""); setBrowserTabs(current => current.map(tab => tab.id === activeBrowserTabId ? { ...tab, label: new URL(result.url).hostname } : tab)); }
     }
@@ -166,7 +173,7 @@ export default function App() {
     if (!browserActive) return;
     const { data } = await supabase.auth.getSession();
     const response = await fetch("/api/browser/action", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ action, tabId: activeBrowserTabId }) });
-    const result = await response.json();
+    const result = await readApiResponse(response);
     if (response.ok && result.url) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); }
     else if (!response.ok) setBrowserError(result.error || "Browseractie mislukt.");
   };
@@ -174,14 +181,14 @@ export default function App() {
     if (!browserActive) { setTab("home"); return; }
     const { data } = await supabase.auth.getSession();
     const response = await fetch("/api/browser/new-tab", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
-    const result = await response.json();
+    const result = await readApiResponse(response);
     if (response.ok) { setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setActiveApp(null); setActiveBrowserTabId(result.tabId); setBrowserTabs(current => [...current, { id: result.tabId, label: "Nieuw tabblad" }]); }
     else setBrowserError(result.error || "Nieuw tabblad openen is mislukt.");
   };
   const switchBrowserTab = async tabId => {
     const { data } = await supabase.auth.getSession();
     const response = await fetch("/api/browser/switch-tab", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ tabId }) });
-    const result = await response.json();
+    const result = await readApiResponse(response);
     if (response.ok) { setActiveBrowserTabId(tabId); setActiveUrl(result.url); setAddress(result.url.replace(/^https?:\/\//, "")); setActiveApp(null); }
     else setBrowserError(result.error || "Tabblad wisselen is mislukt.");
   };
