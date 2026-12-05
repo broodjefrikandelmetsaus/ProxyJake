@@ -126,6 +126,33 @@ app.post("/api/browser/navigate", authenticatedUser, async (req, res) => {
   }
 });
 
+app.post("/api/browser/action", authenticatedUser, async (req, res) => {
+  if (!session || ownerId !== req.user.id) return res.status(409).json({ error: "Start your temporary browser first." });
+  const action = req.body?.action;
+  const page = session.pages().at(-1);
+  if (!page) return res.status(409).json({ error: "No browser tab is open." });
+  try {
+    if (action === "back") await page.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
+    else if (action === "forward") await page.goForward({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
+    else if (action === "reload") await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+    else return res.status(400).json({ error: "Unknown browser action." });
+    res.json({ url: page.url(), title: await page.title().catch(() => "") });
+  } catch {
+    res.status(502).json({ error: "The browser action could not be completed." });
+  }
+});
+
+app.post("/api/browser/new-tab", authenticatedUser, async (req, res) => {
+  if (!session || ownerId !== req.user.id) return res.status(409).json({ error: "Start your temporary browser first." });
+  try {
+    const page = await session.newPage();
+    await page.goto("https://www.google.com", { waitUntil: "domcontentloaded", timeout: 30000 });
+    res.json({ url: page.url(), title: await page.title().catch(() => "New tab") });
+  } catch {
+    res.status(502).json({ error: "A new browser tab could not be opened." });
+  }
+});
+
 app.get("/remote/:token/viewer.html", (req, res) => {
   if (!viewerToken || req.params.token !== viewerToken) return res.sendStatus(404);
   res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><style>html,body,#screen{margin:0;width:100%;height:100%;overflow:hidden;background:#101116}canvas{width:100%;height:100%;object-fit:contain}</style></head><body><div id="screen"></div><script type="module">import RFB from '/remote/${viewerToken}/core/rfb.js';const target=document.getElementById('screen');const scheme=location.protocol==='https:'?'wss':'ws';const rfb=new RFB(target,scheme+'://'+location.host+'/remote/${viewerToken}/websockify');rfb.scaleViewport=true;rfb.resizeSession=true;rfb.showDotCursor=true;window.addEventListener('pagehide',()=>rfb.disconnect());</script></body></html>`);
