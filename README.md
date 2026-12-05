@@ -1,45 +1,57 @@
 # ProxyJake
 
-ProxyJake is a laptop-style web workspace with an app launcher and an in-page browser workspace.
+ProxyJake is a laptop-style web workspace with a searchable app launcher, personal account, history, favorites, and an isolated temporary Chromium browser.
 
-## Current status — preview 0.1
-- Responsive dark desktop dashboard
-- Searchable app launcher and favorites
-- Browser chrome (tabs, address bar, navigation shell)
-- Clear messaging when a site cannot be embedded
-- No external browsing proxy is active yet
+## Current implementation
 
-## Architecture direction
-The browser execution layer must run in an isolated, disposable remote browser session. The Chromebook should receive only a controlled visual/input stream; it must not receive remote browser credentials, server secrets, or direct access to other users' sessions.
+- Supabase email/password accounts.
+- Per-account browsing history and favorites, protected by Supabase Row Level Security.
+- A disposable Chromium browser running inside the user's own GitHub Codespace.
+- The browser is displayed inside ProxyJake through noVNC; the session broker verifies the Supabase access token before starting, navigating, or stopping the browser.
+- Website cookies and local storage exist only in the temporary Chromium profile at `/tmp/proxyjake-session`. The profile is deleted when the user stops the browser or closes the ProxyJake page (best-effort page lifecycle cleanup).
+- The browser worker does not persist third-party website logins between separate ProxyJake sessions. Sign in again in a new session.
+- The browser session is single-user per Codespace. A second account cannot take over an active session.
 
-**Important platform limitation:** a normal webpage cannot force arbitrary third-party sites into an iframe. Some providers disallow framing, and their authentication, CAPTCHA, DRM, anti-bot, or device-integrity checks must remain intact. ProxyJake will not spoof users, bypass school controls, defeat CAPTCHA, or strip provider security headers. Where embedding is disallowed, use an approved provider integration or clearly explain that the site must open in its supported browser.
+## Run it with the free GitHub Codespaces allowance
 
-## Development
+1. Open the repository on GitHub: https://github.com/broodjefrikandelmetsaus/ProxyJake
+2. Switch to the `codespaces-temporary-browser` branch.
+3. Choose **Code → Codespaces → Create codespace on codespaces-temporary-browser**.
+4. Wait for the devcontainer setup to finish. It installs Chromium, Xvfb, x11vnc, and noVNC.
+5. In the Codespaces terminal, run:
+   ```bash
+   npm run dev
+   ```
+6. Open the forwarded **5173** port. Sign in to ProxyJake and choose **Start tijdelijke browser**.
+
+The Codespace port is configured as **private**. Do not change it to public. The browser-control broker listens only on localhost and is reached through the Vite proxy. Do not share the Codespace URL or viewer link.
+
+### €0 usage guardrails
+
+- Use a **2-core** Codespace. GitHub Free personal accounts currently include 120 core-hours and 15 GB-month storage per billing cycle. A 2-core Codespace uses 2 core-hours per actual active hour. Four hours per week is roughly 32–36 core-hours in a typical month, before any additional development time.
+- GitHub documents that Codespaces usage is blocked after the free allowance is exhausted if no valid payment method is on file. Do not add a payment method or enable spending.
+- Check **GitHub → Settings → Billing and licensing → Usage** occasionally. Stop the Codespace when you finish; stopping it saves compute usage.
+- Codespaces has a default 30-minute idle timeout. It is a development environment, not guaranteed always-on production hosting. A stopped Codespace must be resumed manually.
+- Do not create prebuilds or choose a larger machine. If GitHub shows any paid usage or asks for a payment method, stop and do not continue.
+
+## Local development
+
+Requires Node.js 22+, Chromium system dependencies, and the same X11/noVNC packages:
+
 ```bash
 npm install
-npm run dev
-npm run build
-```
-
-## Next backend milestones
-1. Confirm the dedicated Supabase project and environment.
-2. Add authenticated session metadata and strict ownership/RLS.
-3. Add a short-lived session broker that never exposes service-role secrets.
-4. Deploy the isolated browser worker separately from Supabase (Supabase Edge Functions are not long-running Chromium hosts).
-5. Add a WebRTC/remote-display client and enforce per-user session isolation, resource limits, timeouts, and cleanup.
-6. Verify security policies and run end-to-end tests before enabling live browsing.
-
-
-## Supabase setup (preview 0.2)
-Create a local `.env` file (never commit it) using `.env.example`:
-```bash
-npm install
+npx playwright install --with-deps chromium
 npm run dev
 ```
-Set `VITE_SUPABASE_URL` to the ProxyJake project URL and `VITE_SUPABASE_ANON_KEY` to its **publishable/anon** key. These are browser-safe public configuration values; never put a service-role key in the frontend.
 
-The app now supports Supabase email/password accounts and per-user browsing-history records. Row Level Security scopes history and session metadata to the signed-in user. Configure email confirmation and password/security policies in Supabase Auth before inviting other users.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the Codespace environment if the configured Supabase project changes. Never put a Supabase service-role key in the frontend or Codespace environment.
 
-**Persistent third-party logins are not active yet.** Keeping a Snapchat/Google/Spotify login between visits requires a persistent, encrypted browser profile on the separate isolated browser worker. The worker must store each user's cookies and local storage in a separate protected profile, never in the frontend or ordinary history table. Do not promise that third-party sign-ins survive until that worker is deployed and tested.
+## Security and limitations
 
-Browsing history currently records navigations initiated through the ProxyJake interface. It does not record every click or redirect inside a live remote browser until the browser worker sends authenticated navigation events.
+- The browser session is temporary and isolated to one Codespace. It is not a multi-tenant production browser service.
+- The session broker validates the Supabase access token and binds the live session to the first authenticated user who starts it. The noVNC viewer URL contains a random, short-lived bearer token; treat it as private.
+- Browser ports must remain private. The broker and VNC service bind to localhost; VNC has no password because it is not directly exposed.
+- Closing a browser tab triggers best-effort cleanup. If the device loses power or the network disappears before cleanup, the Codespace process may remain until the Codespace stops or is shut down. Stop the browser explicitly when finished.
+- This is an experimental Codespaces setup, not a hardened public service. Do not use it for banking, sensitive accounts, or confidential data.
+- Third-party websites can block remote browsers, embedded viewing, or sign-ins. ProxyJake does not bypass school controls, CAPTCHAs, DRM, anti-bot checks, device-integrity checks, or site security headers.
+- Browsing history records URLs opened through the ProxyJake address bar or app launcher. It does not yet capture every click and redirect inside third-party pages.
